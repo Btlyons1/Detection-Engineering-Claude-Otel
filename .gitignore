@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Generated dataset (regenerate with: python3 -m otelgen.generate --out data --seed 42)
+/data/
+
+# Local scratch
+/otel.db

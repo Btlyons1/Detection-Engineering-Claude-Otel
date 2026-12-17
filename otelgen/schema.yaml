@@ -1,0 +1,403 @@
+# Claude Code OTEL event schema used by the synthetic generator.
+#
+# Sources: https://code.claude.com/docs/en/monitoring-usage (current), types checked against
+# the emitter code in Claude Code v2.1.285. `source` on each attribute records
+# where the type came from: binary (read from the emitter), docs (documented
+# but not located in the binary), observed (seen in live 2.1.327 telemetry but not documented),
+# or modeled (none of these; our assumption).
+#
+# Attribute fields:
+#   type      string | int | float | bool | string_array
+#   presence  always | optional | when_authenticated
+#   gate      attribute is ABSENT unless this telemetry flag is on
+#   redact    attribute is PRESENT but its value is "<REDACTED>" unless this flag is on
+#   enum      allowed values
+
+meta:
+  scope_name: com.anthropic.claude_code.events
+  body_prefix: "claude_code."
+  redacted_value: "<REDACTED>"
+  verified_version: "2.1.285"
+
+# Telemetry flags and the profiles that turn them on.
+flags:
+  tool_details: OTEL_LOG_TOOL_DETAILS=1
+  managed_settings: OTEL_LOG_MANAGED_SETTINGS=1
+  version: OTEL_METRICS_INCLUDE_VERSION=true
+  entrypoint: OTEL_METRICS_INCLUDE_ENTRYPOINT=true
+  repository: OTEL_METRICS_INCLUDE_REPOSITORY=true
+  traces: CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+  prompts: OTEL_LOG_USER_PROMPTS=1
+  responses: OTEL_LOG_ASSISTANT_RESPONSES=1
+  tool_content: OTEL_LOG_TOOL_CONTENT=1
+  raw_bodies: OTEL_LOG_RAW_API_BODIES=1
+
+profiles:
+  P0: []
+  P1: [tool_details, managed_settings, version, entrypoint, repository, traces, prompts, responses, tool_content, raw_bodies]   # fleet: every setting on
+  P2: [tool_details, managed_settings, version, entrypoint, repository, traces, prompts, responses, tool_content, raw_bodies]   # traces export of the fleet profile
+  P3: [tool_details, managed_settings, version, entrypoint, repository, traces, prompts, responses, tool_content, raw_bodies]
+
+# Resource attributes on each resourceLogs entry (one resource per install).
+resource:
+  service.name: {type: string, presence: always, source: docs}
+  service.version: {type: string, presence: always, source: modeled}
+  os.type: {type: string, presence: always, source: modeled}
+  os.version: {type: string, presence: always, source: modeled}
+  host.arch: {type: string, presence: always, source: modeled}
+  # Keys from OTEL_RESOURCE_ATTRIBUTES are sent in the resource block as well as on every event.
+  username: {type: string, presence: optional, source: modeled}
+  team: {type: string, presence: optional, source: modeled}
+  department: {type: string, presence: optional, source: modeled}
+  runtime: {type: string, presence: optional, source: modeled}
+  host.name: {type: string, presence: optional, source: docs}
+
+# Standard attributes merged into every event's attributes.
+standard:
+  user.id: {type: string, presence: always, source: binary}
+  session.id: {type: string, presence: always, source: binary}
+  organization.id: {type: string, presence: when_authenticated, source: docs}
+  user.account_uuid: {type: string, presence: when_authenticated, source: docs}
+  user.account_id: {type: string, presence: when_authenticated, source: docs}
+  user.email: {type: string, presence: when_authenticated, source: docs}
+  terminal.type: {type: string, presence: optional, source: docs}
+  app.version: {type: string, presence: always, gate: version, source: binary}
+  app.entrypoint: {type: string, presence: always, gate: entrypoint, source: docs,
+                   enum: [cli, sdk-cli, sdk-ts, sdk-py, claude-vscode, claude-in-slack]}
+  # On every event in Claude Code 2.1.327 telemetry but not in the docs. custom_base_url turns true when
+  # ANTHROPIC_BASE_URL points at a non-Anthropic host (checked against a local address). The plan value for
+  # an organization account is modeled; a personal Pro account reports "pro".
+  anthropic.provider: {type: string, presence: optional, source: observed}
+  anthropic.custom_base_url: {type: bool, presence: optional, source: observed}
+  anthropic.plan: {type: string, presence: optional, source: modeled}
+  vcs.repository.url.full: {type: string, presence: optional, gate: repository, source: docs}
+  vcs.owner.name: {type: string, presence: optional, gate: repository, source: docs}
+  vcs.repository.name: {type: string, presence: optional, gate: repository, source: docs}
+  vcs.provider.name: {type: string, presence: optional, gate: repository, source: docs,
+                      enum: [github, gitlab, bitbucket, gitea]}
+  # Org-set OTEL_RESOURCE_ATTRIBUTES keys, merged into event attributes (the monitoring
+  # docs show `department=engineering,team.id=platform`). Claude Code has no native
+  # username attribute; an org that wants one sets it per machine, for example from an
+  # MDM-managed environment variable. Values live in the local environment, so a machine
+  # the org does not manage (a stolen-credential session elsewhere) will not carry them.
+  # `username` deliberately avoids the `user.` prefix, which Claude Code skips for
+  # gateway-identity sessions.
+  username: {type: string, presence: optional, source: modeled}
+  team: {type: string, presence: optional, source: modeled}
+  department: {type: string, presence: optional, source: modeled}
+  # Where the install runs, set the same way (OTEL_RESOURCE_ATTRIBUTES from the device or
+  # workspace image). Claude Code does not report its environment natively. An unmanaged
+  # machine does not carry it either.
+  runtime: {type: string, presence: optional, source: modeled,
+            enum: [laptop, remote_workspace, container, ci_runner]}
+  # The machine name, which Claude Code doesn't report natively. The docs suggest passing it in
+  # OTEL_RESOURCE_ATTRIBUTES, written out per machine.
+  host.name: {type: string, presence: optional, source: docs}
+
+event_common:
+  event.name: {type: string, presence: always, source: binary}
+  event.timestamp: {type: string, presence: always, source: binary}
+  event.sequence: {type: int, presence: always, source: binary}
+  prompt.id: {type: string, presence: optional, source: binary}
+  # On a subagent's API and tool events and its subagent_completed, from v2.1.310.
+  agent_id: {type: string, presence: optional, source: docs}
+  parent_agent_id: {type: string, presence: optional, source: docs}
+
+events:
+  user_prompt:
+    prompt_length: {type: string, presence: always, source: binary}
+    prompt: {type: string, presence: always, redact: prompts, source: binary}
+    prompt_text: {type: string, presence: always, redact: prompts, source: binary}   # same value as prompt
+    message.uuid: {type: string, presence: optional, source: binary}
+    command_name: {type: string, presence: optional, source: docs}
+    command_source: {type: string, presence: optional, source: docs, enum: [builtin, custom, mcp]}
+
+  assistant_response:
+    response_length: {type: int, presence: always, source: modeled}
+    response: {type: string, presence: always, redact: responses, source: docs}
+    model: {type: string, presence: always, source: docs}
+    request_id: {type: string, presence: optional, source: docs}
+    message.uuid: {type: string, presence: optional, source: docs}
+    query_source: {type: string, presence: optional, source: docs}
+
+  api_request:
+    model: {type: string, presence: always, source: binary}
+    input_tokens: {type: int, presence: always, source: binary}
+    output_tokens: {type: int, presence: always, source: binary}
+    cache_read_tokens: {type: int, presence: always, source: binary}
+    cache_creation_tokens: {type: int, presence: always, source: binary}
+    cache_creation_5m_tokens: {type: int, presence: always, source: binary}
+    cache_creation_1h_tokens: {type: int, presence: always, source: binary}
+    cost_usd: {type: float, presence: always, source: binary}
+    cost_usd_micros: {type: int, presence: always, source: binary}
+    duration_ms: {type: int, presence: always, source: binary}
+    ttft_ms: {type: int, presence: optional, source: binary}
+    request_id: {type: string, presence: optional, source: binary}
+    client_request_id: {type: string, presence: optional, source: binary}
+    speed: {type: string, presence: always, source: binary, enum: [fast, normal]}
+    query_source: {type: string, presence: always, source: binary}
+    effort: {type: string, presence: optional, source: binary, enum: [low, medium, high, xhigh, max]}
+    agent.name: {type: string, presence: optional, source: docs}
+    skill.name: {type: string, presence: optional, source: docs}
+    plugin.name: {type: string, presence: optional, source: docs}
+    mcp_server.name: {type: string, presence: optional, source: docs}
+    mcp_tool.name: {type: string, presence: optional, source: docs}
+
+  api_error:
+    model: {type: string, presence: always, source: binary}
+    error: {type: string, presence: always, source: binary}
+    status_code: {type: int, presence: optional, source: binary}
+    duration_ms: {type: int, presence: always, source: binary}
+    attempt: {type: int, presence: always, source: binary}
+    request_id: {type: string, presence: optional, source: binary}
+    client_request_id: {type: string, presence: optional, source: binary}
+    speed: {type: string, presence: always, source: binary, enum: [fast, normal]}
+    query_source: {type: string, presence: optional, source: binary}
+
+  api_retries_exhausted:
+    model: {type: string, presence: always, source: binary}
+    error: {type: string, presence: always, source: binary}
+    status_code: {type: int, presence: optional, source: binary}
+    total_attempts: {type: int, presence: always, source: binary}
+    total_retry_duration_ms: {type: int, presence: always, source: binary}
+    speed: {type: string, presence: always, source: binary}
+
+  api_refusal:
+    model: {type: string, presence: always, source: binary}
+    request_id: {type: string, presence: optional, source: binary}
+    speed: {type: string, presence: always, source: binary}
+    attempt: {type: int, presence: always, source: binary}
+    server_fallback_hop: {type: bool, presence: always, source: binary}
+    query_source: {type: string, presence: optional, source: binary}
+    has_category: {type: bool, presence: optional, source: binary}
+    has_explanation: {type: bool, presence: optional, source: binary}
+    category: {type: string, presence: optional, gate: tool_details, source: binary,
+               enum: [cyber, bio, frontier_llm, reasoning_extraction]}
+
+  tool_decision:
+    decision: {type: string, presence: always, source: binary, enum: [accept, reject]}
+    source: {type: string, presence: always, source: binary,
+             enum: [config, hook, user_permanent, user_temporary, user_abort, user_reject]}   # a classifier decision reports config
+    classifier_verdict: {type: string, presence: optional, source: docs, enum: [allow, block, no_verdict, unavailable]}   # v2.1.301+
+    permission_mode: {type: string, presence: optional, source: docs,
+                      enum: [default, plan, acceptEdits, auto, bypassPermissions, dontAsk]}   # v2.1.301+
+    # The policy or built-in rule named on a classifier block, lowercase with underscores. Policy names
+    # only appear from v2.1.323, after this fleet's versions, so only built-in rules show here.
+    classifier_category: {type: string, presence: optional, gate: tool_details, source: docs}   # v2.1.301+
+    tool_name: {type: string, presence: always, source: binary}
+    tool_use_id: {type: string, presence: always, source: binary}
+    tool_source: {type: string, presence: always, source: binary, enum: [builtin, mcp, sdk_host_builtin_mcp]}
+    tool_parameters: {type: string, presence: optional, gate: tool_details, source: binary}
+    request_id: {type: string, presence: optional, source: docs}   # v2.1.310+
+
+  tool_result:
+    tool_name: {type: string, presence: always, source: binary}
+    tool_use_id: {type: string, presence: always, source: binary}
+    success: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    duration_ms: {type: string, presence: always, source: binary}
+    error_type: {type: string, presence: optional, source: binary}
+    error: {type: string, presence: optional, gate: tool_details, source: binary}
+    tool_parameters: {type: string, presence: optional, gate: tool_details, source: binary}
+    tool_input: {type: string, presence: optional, gate: tool_details, source: docs}   # values over 512 chars truncated, ~4K total
+    tool_input_size_bytes: {type: string, presence: always, source: binary}
+    tool_result_size_bytes: {type: string, presence: optional, source: binary}
+    decision_source: {type: string, presence: optional, source: binary,
+                      enum: [config, hook, user_permanent, user_temporary]}
+    decision_type: {type: string, presence: optional, source: binary, enum: [accept]}
+    mcp_server_scope: {type: string, presence: optional, source: binary}
+    request_id: {type: string, presence: optional, source: docs}   # v2.1.310+
+    vcs.ref.head.revision: {type: string, presence: optional, gate: tool_details, source: docs}
+    vcs.ref.head.name: {type: string, presence: optional, gate: tool_details, source: docs}
+    vcs.ref.head.type: {type: string, presence: optional, gate: tool_details, source: docs}
+
+  permission_mode_changed:
+    from_mode: {type: string, presence: always, source: binary,
+                enum: [default, plan, acceptEdits, auto, bypassPermissions, dontAsk]}
+    to_mode: {type: string, presence: always, source: binary,
+              enum: [default, plan, acceptEdits, auto, bypassPermissions, dontAsk]}
+    trigger: {type: string, presence: optional, source: binary,
+              enum: [shift_tab, exit_plan_mode, auto_gate_denied, auto_opt_in]}
+
+  auth:
+    action: {type: string, presence: always, source: binary, enum: [login, logout]}
+    success: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    auth_method: {type: string, presence: always, source: binary}
+    error_category: {type: string, presence: optional, source: docs}
+    status_code: {type: string, presence: optional, source: docs}
+
+  mcp_server_connection:
+    status: {type: string, presence: always, source: binary, enum: [connected, failed, disconnected]}
+    transport_type: {type: string, presence: always, source: binary}
+    server_scope: {type: string, presence: always, source: binary}
+    duration_ms: {type: string, presence: always, source: binary}
+    is_plugin: {type: bool, presence: always, source: binary}
+    plugin_id_hash: {type: string, presence: optional, source: binary}
+    plugin.name: {type: string, presence: optional, source: binary}
+    error_code: {type: string, presence: optional, source: binary}
+    server_name: {type: string, presence: optional, gate: tool_details, source: binary}
+    error: {type: string, presence: optional, gate: tool_details, source: binary}
+
+  plugin_installed:
+    plugin.name: {type: string, presence: optional, source: binary}
+    plugin.version: {type: string, presence: optional, source: binary}
+    marketplace.name: {type: string, presence: optional, source: binary}
+    marketplace.is_official: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    install.trigger: {type: string, presence: optional, source: binary, enum: [cli, ui]}
+
+  plugin_loaded:
+    plugin.name: {type: string, presence: always, source: binary}
+    marketplace.name: {type: string, presence: optional, source: binary}
+    plugin.version: {type: string, presence: optional, source: binary}
+    plugin.scope: {type: string, presence: always, source: binary,
+                   enum: [official, community, org, user-local, default-bundle]}
+    enabled_via: {type: string, presence: always, source: binary,
+                  enum: [default-enable, org-policy, admin-install, seed-mount, user-install]}
+    plugin_id_hash: {type: string, presence: always, source: binary}
+    has_hooks: {type: bool, presence: always, source: binary}
+    has_mcp: {type: bool, presence: always, source: binary}
+    host_owned_mcp: {type: bool, presence: always, source: binary}
+    skill_path_count: {type: int, presence: always, source: modeled}
+    command_path_count: {type: int, presence: always, source: modeled}
+    agent_path_count: {type: int, presence: always, source: modeled}
+    safe_mode: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+
+  skill_activated:
+    skill.name: {type: string, presence: always, source: binary}
+    invocation_trigger: {type: string, presence: always, source: binary,
+                         enum: [user-slash, claude-proactive, nested-skill]}
+    skill.source: {type: string, presence: optional, source: binary}
+    skill.kind: {type: string, presence: optional, source: binary}
+    plugin.name: {type: string, presence: optional, source: binary}
+    marketplace.name: {type: string, presence: optional, source: binary}
+
+  at_mention:
+    mention_type: {type: string, presence: always, source: binary,
+                   enum: [file, directory, agent, mcp_resource, peer]}
+    success: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+
+  hook_registered:
+    hook_event: {type: string, presence: always, source: binary}
+    hook_type: {type: string, presence: always, source: binary,
+                enum: [command, prompt, mcp_tool, http, agent]}
+    hook_source: {type: string, presence: always, source: binary,
+                  enum: [userSettings, projectSettings, localSettings, flagSettings, policySettings, pluginHook]}
+    safe_mode: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    hook_matcher: {type: string, presence: optional, gate: tool_details, source: binary}
+    plugin.name: {type: string, presence: optional, source: binary}
+    plugin_id_hash: {type: string, presence: optional, source: binary}
+
+  hook_execution_start:
+    hook_event: {type: string, presence: always, source: binary}
+    hook_name: {type: string, presence: always, source: binary}
+    num_hooks: {type: string, presence: always, source: binary}
+    managed_only: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    hook_source: {type: string, presence: always, source: binary, enum: [policySettings, merged]}
+    safe_mode: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+
+  hook_execution_complete:
+    hook_event: {type: string, presence: always, source: binary}
+    hook_name: {type: string, presence: always, source: binary}
+    num_hooks: {type: string, presence: always, source: binary}
+    num_success: {type: string, presence: always, source: binary}
+    num_blocking: {type: string, presence: always, source: binary}
+    num_non_blocking_error: {type: string, presence: always, source: binary}
+    num_cancelled: {type: string, presence: always, source: binary}
+    total_duration_ms: {type: string, presence: always, source: binary}
+    stdout_chars: {type: string, presence: always, source: binary}
+    additional_context_chars: {type: string, presence: always, source: binary}
+    system_message_chars: {type: string, presence: always, source: binary}
+    initial_user_message_chars: {type: string, presence: always, source: binary}
+    num_outputs_persisted: {type: string, presence: always, source: binary}
+    managed_only: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    hook_source: {type: string, presence: always, source: binary, enum: [policySettings, merged]}
+    safe_mode: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+
+  compaction:
+    trigger: {type: string, presence: always, source: binary}
+    success: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    duration_ms: {type: string, presence: always, source: binary}
+    pre_tokens: {type: string, presence: optional, source: binary}
+    post_tokens: {type: string, presence: optional, source: binary}
+
+  subagent_completed:
+    agent_type: {type: string, presence: always, source: binary}
+    is_built_in: {type: bool, presence: always, source: binary}
+    is_async: {type: bool, presence: always, source: binary}
+    total_tokens: {type: int, presence: always, source: binary}
+    total_tool_uses: {type: int, presence: always, source: binary}
+    duration_ms: {type: int, presence: always, source: binary}
+    model: {type: string, presence: always, source: binary}
+    final_model: {type: string, presence: always, source: binary}
+    model_swapped: {type: bool, presence: always, source: binary}
+
+  managed_settings_resolved:
+    managed_settings.trigger: {type: string, presence: always, source: binary, enum: [startup, change, refused]}
+    managed_settings.sources: {type: string_array, presence: always, source: binary}
+    managed_settings.source_behavior: {type: string, presence: always, source: binary, enum: [first-wins, merge]}
+    managed_settings.helper.state: {type: string, presence: always, source: binary}
+    managed_settings.helper.applied: {type: string, presence: always, source: binary, enum: [output, none]}
+    managed_settings.resolved_sha256: {type: string, presence: optional, gate: managed_settings, source: binary}   # over the policy before redaction
+    managed_settings.settings: {type: string, presence: optional, gate: managed_settings, source: docs}   # redacted copy: names kept, string values [REDACTED]
+    managed_settings.settings_truncated: {type: bool, presence: optional, gate: managed_settings, source: docs}
+    managed_settings.helper.script_sha256: {type: string, presence: optional, source: binary}
+
+  retention_sweep:
+    result: {type: string, presence: always, source: docs, enum: [complete, skipped]}
+    period_days: {type: string, presence: always, source: binary}
+    used_default: {type: string, presence: always, source: binary, enum: ["true", "false"]}
+    skip_reason: {type: string, presence: optional, source: binary}
+    transcripts_deleted: {type: string, presence: optional, source: binary}
+    session_files_deleted: {type: string, presence: optional, source: binary}
+    transcripts_exempted_desktop: {type: string, presence: optional, source: binary}
+    artifacts_deleted: {type: string, presence: optional, source: binary}
+    files_retained_fresh: {type: string, presence: optional, source: binary}
+    files_past_cutoff: {type: string, presence: optional, source: binary}
+    error_count: {type: string, presence: optional, source: binary}
+
+  api_request_body:
+    body: {type: string, presence: always, gate: raw_bodies, source: docs}
+    body_length: {type: int, presence: always, gate: raw_bodies, source: docs}
+    body_truncated: {type: bool, presence: optional, gate: raw_bodies, source: docs}
+    model: {type: string, presence: always, gate: raw_bodies, source: docs}
+    query_source: {type: string, presence: optional, gate: raw_bodies, source: docs}
+    request_body_id: {type: string, presence: optional, gate: raw_bodies, source: docs}
+
+  api_response_body:
+    body: {type: string, presence: always, gate: raw_bodies, source: docs}
+    body_length: {type: int, presence: always, gate: raw_bodies, source: docs}
+    body_truncated: {type: bool, presence: optional, gate: raw_bodies, source: docs}
+    model: {type: string, presence: always, gate: raw_bodies, source: docs}
+    query_source: {type: string, presence: optional, gate: raw_bodies, source: docs}
+    request_id: {type: string, presence: optional, gate: raw_bodies, source: docs}
+    request_body_id: {type: string, presence: optional, gate: raw_bodies, source: docs}   # v2.1.274+
+    message.id: {type: string, presence: optional, gate: raw_bodies, source: docs}        # v2.1.274+
+    message.uuid: {type: string, presence: optional, gate: raw_bodies, source: docs}      # v2.1.274+
+
+# Whole events that only exist when a flag is on.
+event_gates:
+  api_request_body: raw_bodies
+  api_response_body: raw_bodies
+
+# Spans emitted under the traces flag (subset modeled for the detections).
+spans:
+  claude_code.llm_request:
+    agent_id: {type: string, source: docs}
+    model: {type: string, source: docs}
+    request_id: {type: string, source: docs}
+    duration_ms: {type: int, source: docs}
+    system_prompt_hash: {type: string, source: binary}
+    system_prompt_length: {type: int, source: binary}
+  claude_code.tool:
+    agent_id: {type: string, source: docs}
+    tool_name: {type: string, source: docs}
+    tool_use_id: {type: string, source: docs}
+    bash_command_class: {type: string, source: docs}
+    bash_argv0: {type: string, source: docs}
+    duration_ms: {type: int, source: docs}
+  claude_code.tool.execution:
+    tool_use_id: {type: string, source: docs}
+    agent_id: {type: string, source: docs}
+  claude_code.tool.blocked_on_user:
+    duration_ms: {type: int, source: docs}
+    decision: {type: string, source: docs}
+    source: {type: string, source: docs}
